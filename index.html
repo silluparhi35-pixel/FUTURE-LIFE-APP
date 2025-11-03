@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FUTURE LIFE - Member Portal</title>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', system-ui, sans-serif; }
+        .hidden { display: none !important; }
+        .tab-active { border-bottom: 4px solid #4F46E5; color: #4F46E5; }
+    </style>
+</head>
+<body class="bg-gray-50">
+
+<!-- Configuration - YAHAN APNI VALUES DAALEN -->
+<script>
+    const CONFIG = {
+        APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyDJSVxGSU-wprD-9bzNcfeMIJci7s6dwJrbTLnj8tudN_gC8U7GMb1uFnoOsmuIWbF/exec',
+        CLIENT_ID: '893430004959-5f5c3962i92b2g6df8vfpka8nh471hq5.apps.googleusercontent.com',
+        ADMIN_EMAIL: 'silluparhi35@gmail.com'
+    };
+</script>
+
+<!-- Login Screen -->
+<div id="loginScreen" class="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md">
+        <div class="text-center mb-8">
+            <div class="bg-indigo-600 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                </svg>
+            </div>
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">FUTURE LIFE</h1>
+            <p class="text-gray-600">Member Portal</p>
+            <p class="text-sm text-gray-500 mt-2">Sign in with your registered Google account</p>
+        </div>
+        
+        <div class="flex justify-center mb-6">
+            <div id="googleSignInButton"></div>
+        </div>
+
+        <div id="loadingMessage" class="hidden text-center text-gray-600">
+            <p>Loading your data...</p>
+        </div>
+        
+        <div class="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg text-sm text-gray-700">
+            <p class="font-semibold mb-2">Setup Instructions:</p>
+            <ol class="text-xs space-y-1 list-decimal list-inside">
+                <li>Deploy Apps Script as Web App</li>
+                <li>Replace APPS_SCRIPT_URL in code</li>
+                <li>Add Google OAuth Client ID</li>
+                <li>Sign in with registered email</li>
+            </ol>
+        </div>
+    </div>
+</div>
+
+<!-- Main App Screen -->
+<div id="appScreen" class="hidden">
+    <!-- Header -->
+    <div class="bg-indigo-600 text-white shadow-lg">
+        <div class="container mx-auto px-4 py-4">
+            <div class="flex justify-between items-center">
+                <div>
+                    <h1 class="text-2xl font-bold">FUTURE LIFE</h1>
+                    <p id="userRole" class="text-indigo-200 text-sm"></p>
+                    <p id="userEmailDisplay" class="text-indigo-300 text-xs"></p>
+                </div>
+                <button onclick="logout()" class="flex items-center gap-2 bg-indigo-700 hover:bg-indigo-800 px-4 py-2 rounded-lg transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                    </svg>
+                    Logout
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation -->
+    <div class="bg-white shadow-md border-b">
+        <div class="container mx-auto px-4">
+            <div class="flex gap-1 overflow-x-auto" id="navTabs"></div>
+        </div>
+    </div>
+
+    <!-- Content Area -->
+    <div class="container mx-auto px-4 py-8">
+        <!-- Requests Tab -->
+        <div id="tabRequests" class="tab-content hidden"></div>
+        
+        <!-- Announcements Tab -->
+        <div id="tabAnnouncements" class="tab-content hidden"></div>
+        
+        <!-- Ledger Tab -->
+        <div id="tabLedger" class="tab-content hidden"></div>
+        
+        <!-- Loans Tab -->
+        <div id="tabLoans" class="tab-content hidden"></div>
+        
+        <!-- Profile Tab -->
+        <div id="tabProfile" class="tab-content hidden"></div>
+    </div>
+</div>
+
+<script>
+// Global State
+let currentUser = {
+    email: '',
+    name: '',
+    isAdmin: false
+};
+
+let appData = {
+    requests: [],
+    deposits: [],
+    loans: [],
+    account: null
+};
+
+// Initialize Google Sign-In
+window.onload = function() {
+    google.accounts.id.initialize({
+        client_id: CONFIG.CLIENT_ID,
+        callback: handleCredentialResponse
+    });
+    
+    google.accounts.id.renderButton(
+        document.getElementById('googleSignInButton'),
+        { theme: 'outline', size: 'large', width: 400 }
+    );
+};
+
+// Handle Google Sign-In
+async function handleCredentialResponse(response) {
+    document.getElementById('loadingMessage').classList.remove('hidden');
+    
+    try {
+        const payload = JSON.parse(atob(response.credential.split('.')[1]));
+        currentUser.email = payload.email.toLowerCase();
+        currentUser.name = payload.name;
+        currentUser.isAdmin = (currentUser.email === CONFIG.ADMIN_EMAIL);
+        
+        await loadAllData();
+        showApp();
+    } catch (error) {
+        console.error('Login error:', error);
+        alert('Login failed. Please try again.');
+    }
+    
+    document.getElementById('loadingMessage').classList.add('hidden');
+}
+
+// Load all data from Google Sheets
+async function loadAllData() {
+    try {
+        // Load Requests
+        const reqRes = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getRequests&email=${encodeURIComponent(currentUser.email)}`);
+        const reqData = await reqRes.json();
+        if (reqData.success) {
+            appData.requests = reqData.data.map((item, idx) => ({ ...item, id: idx + 1 }));
+        }
+
+        if (!currentUser.isAdmin) {
+            // Load Deposits
+            const depRes = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getDeposits&email=${encodeURIComponent(currentUser.email)}`);
+            const depData = await depRes.json();
+            if (depData.success) {
+                appData.deposits = depData.data.map((item, idx) => ({ ...item, id: idx + 1 }));
+            }
+
+            // Load Loans
+            const loanRes = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getLoans&email=${encodeURIComponent(currentUser.email)}`);
+            const loanData = await loanRes.json();
+            if (loanData.success) {
+                appData.loans = loanData.data.map((item, idx) => ({ ...item, id: idx + 1 }));
+            }
+
+            // Load Account
+            const accRes = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getAccount&email=${encodeURIComponent(currentUser.email)}`);
+            const accData = await accRes.json();
+            if (accData.success && accData.data.length > 0) {
+                appData.account = accData.data[0];
+            }
+        }
+    } catch (error) {
+        console.error('Error loading data:', error);
+        alert('Error loading data. Please refresh the page.');
+    }
+}
+
+// Show main app
+function showApp() {
+    document.getElementById('loginScreen').classList.add('hidden');
+    document.getElementById('appScreen').classList.remove('hidden');
+    
+    document.getElementById('userRole').textContent = currentUser.isAdmin ? '👑 Admin Dashboard' : `Welcome, ${currentUser.name}`;
+    document.getElementById('userEmailDisplay').textContent = currentUser.email;
+    
+    renderNavigation();
+    showTab('requests');
+}
+
+// Render navigation tabs
+function renderNavigation() {
+    const navTabs = document.getElementById('navTabs');
+    const tabs = currentUser.isAdmin ? [
+        { id: 'requests', label: 'All Requests', icon: '💬' }
+    ] : [
+        { id: 'requests', label: 'My Requests', icon: '💬' },
+        { id: 'announcements', label: 'Announcements', icon: '📢' },
+        { id: 'ledger', label: 'Personal Ledger', icon: '📄' },
+        { id: 'loans', label: 'My Loans', icon: '💳' },
+        { id: 'profile', label: 'My Profile', icon: '👤' }
+    ];
+    
+    navTabs.innerHTML = tabs.map(tab => `
+        <button onclick="showTab('${tab.id}')" id="nav-${tab.id}" class="px-6 py-4 font-semibold border-b-4 border-transparent text-gray-600 hover:text-indigo-600 transition whitespace-nowrap">
+            ${tab.icon} ${tab.label}
+        </button>
+    `).join('');
+}
+
+// Show specific tab
+function showTab(tabId) {
+    // Hide all tabs
+    document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+    document.querySelectorAll('[id^="nav-"]').forEach(el => el.classList.remove('tab-active'));
+    
+    // Show selected tab
+    document.getElementById('tabRequests').classList.add('hidden');
+    document.getElementById('nav-' + tabId).classList.add('tab-active');
+    
+    switch(tabId) {
+        case 'requests':
+            renderRequestsTab();
+            break;
+        case 'announcements':
+            renderAnnouncementsTab();
+            break;
+        case 'ledger':
+            renderLedgerTab();
+            break;
+        case 'loans':
+            renderLoansTab();
+            break;
+        case 'profile':
+            renderProfileTab();
+            break;
+    }
+}
+
+// Render Requests Tab
+function renderRequestsTab() {
+    const tab = document.getElementById('tabRequests');
+    tab.classList.remove('hidden');
+    
+    const announcements = appData.requests.filter(r => r.type === 'Announcement');
+    const userRequests = appData.requests.filter(r => r.type !== 'Announcement');
+    
+    tab.innerHTML = `
+        <div class="bg-white rounded-xl shadow-lg p-6">
+            <h2 class="text-2xl font-bold mb-6 text-gray-800">
+                ${currentUser.isAdmin ? 'All Member Requests' : 'Submit Request or Complaint'}
+            </h2>
+            
+            <!-- Submit Form -->
+            <div class="mb-8 bg-indigo-50 rounded-lg p-6">
+                <div class="mb-4">
+                    <label class="block text-gray-700 font-semibold mb-2">Type</label>
+                    <select id="requestType" onchange="handleRequestTypeChange()" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none">
+                        ${currentUser.isAdmin ? 
+                            '<option value="Announcement">Announcement</option>' :
+                            '<option value="Complaint/Feedback">Complaint/Feedback</option><option value="Loan Request">Loan Request</option>'
+                        }
+                    </select>
+                </div>
+                
+                <div id="detailsField" class="mb-4">
+                    <label class="block text-gray-700 font-semibold mb-2">Details</label>
+                    <textarea id="requestDetails" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none h-32" placeholder="Enter details..."></textarea>
+                </div>
+                
+                <div id="loanFields" class="hidden">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <label class="block text-gray-700 font-semibold mb-2">Loan Amount</label>
+                            <input type="number" id="requestAmount" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none" placeholder="Enter amount">
+                        </div>
+                        <div>
+                            <label class="block text-gray-700 font-semibold mb-2">Scheme Type</label>
+                            <select id="requestScheme" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none">
+                                <option value="EMI">EMI</option>
+                                <option value="FLEXIBLE">FLEXIBLE</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                
+                <button onclick="submitRequest()" class="flex items-center gap-2 bg-indigo-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-indigo-700 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                    </svg>
+                    Submit
+                </button>
+            </div>
+
+            <!-- Requests List -->
+            <div class="space-y-4">
+                <h3 class="text-xl font-bold text-gray-800">
+                    ${currentUser.isAdmin ? 'All Requests' : 'My Submitted Requests'}
+                </h3>
+                
+                ${userRequests.length === 0 ? 
+                    '<p class="text-gray-500 text-center py-8">No requests found</p>' :
+                    userRequests.map(req => `
+                        <div class="border-2 border-gray-200 rounded-lg p-4">
+                            <div class="flex justify-between items-start mb-2">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-2 mb-2 flex-wrap">
+                                        <span class="px-3 py-1 rounded-full text-sm font-semibold ${
+                                            req.type === 'Loan Request' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'
+                                        }">
+                                            ${req.type}
+                                        </span>
+                                        <span class="px-3 py-1 rounded-full text-sm font-semibold ${
+                                            req.status === 'Pending' ? 'bg-yellow-100 text-yellow-700' :
+                                            req.status === 'Approved' ? 'bg-green-100 text-green-700' :
+                                            'bg-red-100 text-red-700'
+                                        }">
+                                            ${req.status}
+                                        </span>
+                                    </div>
+                                    
+                                    ${currentUser.isAdmin ? `<p class="text-sm text-gray-600 mb-1">From: ${req.name} (${req.email})</p>` : ''}
+                                    
+                                    ${req.details ? `<p class="text-gray-800 mb-1">${req.details}</p>` : ''}
+                                    
+                                    ${req.amount ? `
+                                        <p class="text-gray-800 mb-1">
+                                            <strong>Amount:</strong> ₹${parseFloat(req.amount).toLocaleString()} | 
+                                            <strong>Scheme:</strong> ${req.scheme}
+                                        </p>
+                                    ` : ''}
+                                    
+                                    <p class="text-sm text-gray-500">Date: ${req.date}</p>
+                                </div>
+                            </div>
+                            
+                            ${currentUser.isAdmin && req.type !== 'Announcement' ? `
+                                <div class="mt-4 pt-4 border-t border-gray-200">
+                                    <label class="block text-sm font-semibold text-gray-700 mb-2">Update Status</label>
+                                    <div class="flex gap-2 flex-wrap">
+                                        <button onclick="updateRequestStatus('${req.email}', '${req.type}', '${req.date}', 'Approved')" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition">
+                                            Approve
+                                        </button>
+                                        <button onclick="updateRequestStatus('${req.email}', '${req.type}', '${req.date}', 'Rejected')" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition">
+                                            Reject
+                                        </button>
+                                        <button onclick="updateRequestStatus('${req.email}', '${req.type}', '${req.date}', 'Pending')" class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition">
+                                            Set Pending
+                                        </button>
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `).join('')
+                }
+            </div>
+        </div>
+    `;
+}
+
+// Handle request type change
+function handleRequestTypeChange() {
+    const type = document.getElementById('requestType').value;
+    const detailsField = document.getElementById('detailsField');
+    const loanFields = document.getElementById('loanFields');
+    
+    if (type === 'Loan Request') {
+        detailsField.classList.add('hidden');
+        loanFields.classList.remove('hidden');
+    } else {
+        detailsField.classList.remove('hidden');
+        loanFields.classList.add('hidden');
+    }
+}
+
+// Submit request
+async function submitRequest() {
+    const type = document.getElementById('requestType').value;
+    const details = document.getElementById('requestDetails').value;
+    const amount = document.getElementById('requestAmount')?.value || '';
+    const scheme = document.getElementById('requestScheme')?.value || '';
+    
+    // Validation
+    if (type === 'Loan Request') {
+        if (!amount || parseFloat(amount) <= 0) {
+            alert('Please enter valid loan amount');
+            return;
+        }
+    } else {
+        if (!details.trim()) {
+            alert('Please enter details');
+            return;
+        }
+    }
+    
+    try {
+        const payload = {
+            action: 'addRequest',
+            email: currentUser.email,
+            name: currentUser.name,
+            type: type,
+            details: type !== 'Loan Request' ? details : '',
+            amount: type === 'Loan Request' ? amount : '',
+            scheme: type === 'Loan Request' ? scheme : '',
+            date: new Date().toLocaleDateString('en-GB')
+        };
+
+        const response = await fetch(CONFIG.APPS_SCRIPT_URL, {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            alert('Submitted successfully!');
+            document.getElementById('requestDetails').value = '';
+            if (document.getElementById('requestAmount')) {
+                document.getElementById('requestAmount').value = '';
+            }
+            await loadAllData();
+            renderRequestsTab();
+        } else {
+            alert('Error: ' + result.message);
+        }
+    } catch (error) {
+        console.error('Submit error:', error);
+        alert('Error submitting request. Please try again.');
+    }
+}
+
+// Update request status (Admin only)
+async function updateRequestStatus(email, type, date, status) {
+    try {
+        const response = await fetch(CONFIG.APPS_SCRIPT_URL, {
+            method: 'POST',
+            body: JSON.stringify({
+                action: 'updateRequest',
+                email: email,
+                type: type,
+                date: date,
+                status: status
+            })
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            await loadAllData();
+            renderRequestsTab();
+        } else {
+            alert('Error updating sta
